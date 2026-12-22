@@ -41,12 +41,14 @@ class Tour {
 
 class Booking {
   const Booking({
+    required this.tourId,
     required this.tourTitle,
     required this.city,
     required this.numberOfPeople,
     required this.pricePerPerson,
   });
 
+  final String tourId;
   final String tourTitle;
   final String city;
   final int numberOfPeople;
@@ -144,6 +146,7 @@ class _AppShellState extends State<AppShell> {
 
       _bookings.add(
         Booking(
+          tourId: currentTour.id,
           tourTitle: currentTour.title,
           city: currentTour.city,
           numberOfPeople: numberOfPeople,
@@ -157,6 +160,26 @@ class _AppShellState extends State<AppShell> {
     );
 
     return true;
+  }
+
+  void _cancelBooking(Booking booking) {
+    final index = _tours.indexWhere((tour) => tour.id == booking.tourId);
+
+    if (index == -1) return;
+
+    setState(() {
+      final currentTour = _tours[index];
+
+      _tours[index] = currentTour.copyWith(
+        freePlaces: currentTour.freePlaces + booking.numberOfPeople,
+      );
+
+      _bookings.remove(booking);
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Rezervacija je preklicana.')),
+    );
   }
 
   @override
@@ -178,8 +201,13 @@ class _AppShellState extends State<AppShell> {
           );
         },
       ),
-      BookingsPage(bookings: _bookings),
-      const InfoPage(message: 'Podatki o tvojem profilu bodo prikazani tukaj.'),
+      BookingsPage(
+        bookings: _bookings,
+        onCancel: _cancelBooking,
+      ),
+      const InfoPage(
+        message: 'Podatki o tvojem profilu bodo prikazani tukaj.',
+      ),
     ];
 
     return Scaffold(
@@ -217,7 +245,7 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-class ExplorePage extends StatelessWidget {
+class ExplorePage extends StatefulWidget {
   const ExplorePage({
     required this.tours,
     required this.onTourSelected,
@@ -228,7 +256,29 @@ class ExplorePage extends StatelessWidget {
   final ValueChanged<Tour> onTourSelected;
 
   @override
+  State<ExplorePage> createState() => _ExplorePageState();
+}
+
+class _ExplorePageState extends State<ExplorePage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+
+    final filteredTours = widget.tours.where((tour) {
+      return tour.title.toLowerCase().contains(query) ||
+          tour.city.toLowerCase().contains(query) ||
+          tour.category.toLowerCase().contains(query);
+    }).toList();
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -238,8 +288,39 @@ class ExplorePage extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text('Izberi turo in spoznaj kraj skozi oči domačina.'),
-        const SizedBox(height: 20),
-        for (final tour in tours)
+        const SizedBox(height: 16),
+        TextField(
+          controller: _searchController,
+          decoration: InputDecoration(
+            labelText: 'Išči po turi, kraju ali kategoriji',
+            prefixIcon: const Icon(Icons.search),
+            border: const OutlineInputBorder(),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear),
+                    tooltip: 'Počisti iskanje',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {
+                        _query = '';
+                      });
+                    },
+                  ),
+          ),
+          onChanged: (value) {
+            setState(() {
+              _query = value;
+            });
+          },
+        ),
+        const SizedBox(height: 16),
+        if (filteredTours.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Ni najdenih tur.'),
+          ),
+        for (final tour in filteredTours)
           Card(
             child: ListTile(
               leading: const CircleAvatar(
@@ -253,7 +334,7 @@ class ExplorePage extends StatelessWidget {
               ),
               isThreeLine: true,
               trailing: Text('${tour.priceEuros} €'),
-              onTap: () => onTourSelected(tour),
+              onTap: () => widget.onTourSelected(tour),
             ),
           ),
       ],
@@ -317,7 +398,7 @@ class _TourDetailsPageState extends State<TourDetailsPage> {
           const SizedBox(height: 16),
           if (tour.freePlaces > 0) ...[
             DropdownButtonFormField<int>(
-              value: _selectedPeople,
+              initialValue: _selectedPeople,
               decoration: const InputDecoration(
                 labelText: 'Število oseb',
                 border: OutlineInputBorder(),
@@ -358,10 +439,12 @@ class _TourDetailsPageState extends State<TourDetailsPage> {
 class BookingsPage extends StatelessWidget {
   const BookingsPage({
     required this.bookings,
+    required this.onCancel,
     super.key,
   });
 
   final List<Booking> bookings;
+  final ValueChanged<Booking> onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -376,13 +459,43 @@ class BookingsPage extends StatelessWidget {
       children: [
         for (final booking in bookings)
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.event_available),
-              title: Text(booking.tourTitle),
-              subtitle: Text(
-                '${booking.city} • ${booking.numberOfPeople} oseb',
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_available),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              booking.tourTitle,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(
+                              '${booking.city} • ${booking.numberOfPeople} oseb',
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text('${booking.totalPrice} €'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => onCancel(booking),
+                      icon: const Icon(Icons.cancel_outlined),
+                      label: const Text('Prekliči rezervacijo'),
+                    ),
+                  ),
+                ],
               ),
-              trailing: Text('${booking.totalPrice} €'),
             ),
           ),
       ],
